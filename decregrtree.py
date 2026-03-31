@@ -16,10 +16,13 @@ def b_split(X:npt.NDArray[np.float64],
     feature_indices = np.random.choice(n_feature, max_features, replace=False)
 
     for feature in feature_indices:
-        if len(np.unique(X[:, feature])) > 20:
-            thresholds = np.percentile(X[:, feature], np.linspace(0, 100, 20))
+        unique_vals = np.unique(X[:, feature])
+        if len(unique_vals) <= 1:
+            continue
+        if len(unique_vals) > 100:
+            thresholds = np.percentile(X[:, feature], np.linspace(0, 100, 100))
         else:
-            thresholds = np.unique(X[:, feature])
+            thresholds = unique_vals[:-1]
         for thresh in thresholds:
             left_bit= X[:,feature]<=thresh
             right_bit= X[:,feature]>thresh
