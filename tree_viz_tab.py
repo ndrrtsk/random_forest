@@ -321,7 +321,7 @@ def show_tree_tab():
                 "Threshold":         _fmt(r["threshold"]),
                 "Path to the node": " → ".join(r["path"]) if r["path"] else "root",
             })
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
 
     # explanation
     with st.expander("📖 How to Read a Tree"):

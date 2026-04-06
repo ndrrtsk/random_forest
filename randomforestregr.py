@@ -2,15 +2,17 @@ from decregrtree import RegressionTree
 # import pandas as pd
 import numpy as np
 import numpy.typing as npt
+from joblib import Parallel, delayed
 
 class RandomForest:
-    def __init__(self, n_estimators=100, max_depth = None, min_sample_split=2, max_features = None,random_state = None):
+    def __init__(self, n_estimators=100, max_depth = None, min_sample_split=2, max_features = None,random_state = None, n_jobs=-1):
         self.n_estimators = n_estimators
         self.max_depth = max_depth
         self.min_sample_split = min_sample_split
         self.max_features = max_features
         self.random_state = random_state
         self.trees = []
+        self.n_jobs = n_jobs
         self.feature_indices = []
         self.oob_score_ = None
 
@@ -23,28 +25,41 @@ class RandomForest:
         else:
             return n_features
         
+    def _train_single_tree(self, X, y, n_samples, max_feats):
+        """Окрема функція для навчання одного дерева (виконується в паралельному процесі)"""
+        indices = np.random.choice(n_samples, n_samples, replace=True)
+        X_boot, y_boot = X[indices], y[indices]
+        
+        tree = RegressionTree(max_depth=self.max_depth, min_sample_split=self.min_sample_split)
+        tree.train(X_boot, y_boot, max_features=max_feats)
+        
+        # Для OOB ми маємо знати, які індекси були використані
+        return tree, indices
+        
     def fit(self, X: npt.NDArray[np.float64], y: npt.NDArray[np.float64]):
         n_samples, n_features = X.shape
         max_feats = self._get_max_features(n_features)
         
         if self.random_state is not None:
             np.random.seed(self.random_state)
-            
-        self.trees = []
+
+        # Паралельний запуск навчання дерев
+        results = Parallel(n_jobs=self.n_jobs)(
+            delayed(self._train_single_tree)(X, y, n_samples, max_feats) 
+            for _ in range(self.n_estimators)
+        )
+        
+        # Розпаковуємо результати
+        self.trees = [res[0] for res in results]
+        all_indices = [res[1] for res in results]
+
+        # Розрахунок OOB Score (після паралельного навчання)
         oob_predictions = np.full((n_samples, self.n_estimators), np.nan)
-        for i in range(self.n_estimators):
-            indices = np.random.choice(n_samples, n_samples, replace=True)
-            X_boot, y_boot = X[indices], y[indices]
-
+        for i, indices in enumerate(all_indices):
             oob_indices = np.array(list(set(range(n_samples)) - set(indices)))
-
-            tree = RegressionTree(max_depth=self.max_depth, min_sample_split=self.min_sample_split)
-            tree.train(X_boot, y_boot, max_features=max_feats)
-            self.trees.append(tree)
-
             if len(oob_indices) > 0:
-                oob_preds = tree.predict(X[oob_indices])
-                oob_predictions[oob_indices, i] = oob_preds
+                oob_predictions[oob_indices, i] = self.trees[i].predict(X[oob_indices])
+        
         self._calculate_oob_score(y, oob_predictions)
 
     def _calculate_oob_score(self, y, oob_predictions):
